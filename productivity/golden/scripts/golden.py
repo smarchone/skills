@@ -14,7 +14,7 @@ SESSION is a .jsonl path or a session id; omitted, it's the newest session for t
 The harness comes from --harness, else the SESSION path, else claude-code inside Claude Code, else agy
 when agy has a session for this directory.
 Turns stop before the first /golden prompt (or the last prompt, if none) unless --until N. Writes
-<repo>/<YYYY-MM>/<YYYY-MM-DD>-<slug>.md; --pr also opens a PR with it and squash-merges it; --index adds it to the repo's index.json in that PR. Stdlib only.
+<repo>/convo/<YYYY-MM>/<YYYY-MM-DD>-<slug>.md; --pr also opens a PR with it and squash-merges it; --index adds it to the repo's index.json in that PR. Stdlib only.
 """
 import argparse, datetime, glob, json, os, re, subprocess, sys
 
@@ -279,7 +279,8 @@ def main():
         "labels": [x.strip() for x in a.labels.split(",") if x.strip()], "thread": a.thread, "status": "raw",
     })
 
-    out = os.path.join(a.repo, sid[:7], sid + ".md")
+    # sessions live under <repo>/convo/ (created if missing), so that one folder can be symlinked into a notes vault
+    out = os.path.join(a.repo, "convo", sid[:7], sid + ".md")
     os.makedirs(os.path.dirname(out), exist_ok=True)
     open(out, "w", encoding="utf-8").write(fm + "\n" + body.rstrip() + "\n")
     print(f"wrote {out} ({len(turns)} turns, {redactions} redactions)", file=sys.stderr)

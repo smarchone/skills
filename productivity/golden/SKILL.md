@@ -20,7 +20,7 @@ CLI (`~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_ful
 conversation: prompts, replies, `[asked: …]` / `[answered: …]`. It drops tool calls and their output,
 reasoning, system prompts and subagents, stops
 before the first `/golden` prompt, redacts home dir, emails and tokens, and writes
-`<YYYY-MM>/<YYYY-MM-DD>-<slug>.md` with the frontmatter below.
+`convo/<YYYY-MM>/<YYYY-MM-DD>-<slug>.md` with the frontmatter below (`convo/` is created if missing, so that folder alone can be symlinked into a notes vault).
 
 ```sh
 python3 <skill-dir>/scripts/golden.py [--harness agy] --why "…" [--why-suggested] --title "<what the session found>" \
