@@ -1,5 +1,6 @@
 ---
-description: Triage Chrome tab hell on macOS. Reads every open tab's title and URL in one shot over AppleScript (no DevTools, no extension), clusters them by topic and intent, flags duplicates and dead tabs, and proposes what to close, keep or read later. Read-only: it never closes, moves or opens a tab. Use when the user has too many tabs, asks what's open in Chrome, wants tabs sorted, grouped, cleaned up or summarized, or runs /chrome-triage.
+description: >-
+  Triage Chrome tab hell on macOS. Reads every open tab's title and URL in one shot over AppleScript (no DevTools, no extension), clusters them by topic and intent, flags duplicates and dead tabs, and proposes what to close, keep or read later. Read-only: it never closes, moves or opens a tab. Use when the user has too many tabs, asks what's open in Chrome, wants tabs sorted, grouped, cleaned up or summarized, or runs /chrome-triage.
 argument-hint: "[focus, e.g. 'only the stale ones' or 'just the research tabs']"
 ---
 
