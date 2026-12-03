@@ -17,6 +17,7 @@ Skills for understanding things faster — building intuition, separating concep
 | [`/product-panel`](product-panel/SKILL.md) | You're exploring a product idea, not building it yet | A CEO takes positions while a PM and Architect challenge; can produce a product doc, positioning, or build order |
 | [`/connect-the-dots`](connect-the-dots/SKILL.md) | You want experience, not just knowledge | Plays a curated investigation as a chat with a colleague; you connect the dots, then see how L3, L5, and Staff engineers would have done it, plus one habit to steal |
 | [`/dots`](dots/SKILL.md) | Same, with no setup | The lighter connect-the-dots: just the constructs and the experience it aims for; Claude makes up the situation and runs it |
+| [`/chrome-triage`](chrome-triage/SKILL.md) | You're drowning in Chrome tabs | Reads every tab's title and URL over AppleScript in one shot, clusters them by what you were doing, and tells you what to close, keep or read later. Read-only: it never touches a tab |
 
 - `/intuition-panel` is the lightweight version of `/product-panel`.
 - add `/intuition` to chrome skills for 10x productivity in reading blogs etc.
@@ -35,4 +36,5 @@ npx skills add smarchone/skills/productivity/golden
 npx skills add smarchone/skills/productivity/chatxy
 npx skills add smarchone/skills/productivity/connect-the-dots
 npx skills add smarchone/skills/productivity/dots
+npx skills add smarchone/skills/productivity/chrome-triage
 ```
