@@ -15,13 +15,14 @@ SESSION is a .jsonl path or a session id; omitted, it's the newest session for t
 The harness comes from --harness, else the SESSION path, else claude-code inside Claude Code, else agy
 when agy has a session for this directory.
 Turns stop before the first /golden prompt (or the last prompt, if none) unless --until N. Writes
-<repo>/convo/<YYYY-MM>/<YYYY-MM-DD>-<slug>.md, and beside it a digest skeleton at <repo>/convo-opt/<YYYY-MM>/<same>.md for
-the agent to fill from the transcript (--no-opt skips it). Once they exist, the transcript's turns and the digest are kept
-(only the transcript's frontmatter is refreshed from the flags), so hand redactions and the filled digest survive the --pr
-run; delete a file to start it again.
---verify-opt checks a digest against its transcript: no placeholder left, every [tN] cite a real turn, every blockquote
-verbatim in the transcript; it then stamps the transcript's sha256. --pr verifies the digest, then opens a PR with both
-files and squash-merges it; --index adds the session to the repo's index.json in that PR. Stdlib only.
+<repo>/convo/<YYYY-MM>/<YYYY-MM-DD>-<slug>.md, and beside it a skeleton at <repo>/convo-opt/<YYYY-MM>/<same>.md for the
+distilled conversation: the same exchange, fewer and tighter turns, for a human reader, which the agent writes from the
+transcript (--no-opt skips it). Once they exist, the transcript's turns and the distilled file are kept (only the
+transcript's frontmatter is refreshed from the flags), so hand redactions survive the --pr run; delete a file to redo it.
+--verify-opt checks the distilled file against its transcript: every turn cites real source turns ([t4], [t4–t7]), user
+turns are the user's words verbatim from the turns they cite (… for a cut, a paragraph per merged prompt), blockquotes are verbatim, no placeholder is
+left; it then stamps the transcript's sha256. --pr verifies it, then opens a PR with both files and squash-merges it;
+--index adds the session to the repo's index.json in that PR. Stdlib only.
 """
 import argparse, datetime, glob, hashlib, json, os, re, subprocess, sys
 
@@ -239,70 +240,99 @@ def frontmatter(f):
     return "---\n" + "".join(f"{k}: {val(v)}\n" for k, v in f.items() if v not in (None, "")) + "---\n"
 
 
-DIGEST = """## The insight
-<!-- fill: 2-3 sentences a reader should walk away with, built from the why and the golden turns. -->
+DISTILLED = """<!-- fill: this conversation, distilled for a reader who wasn't there. Same speakers, fewer and tighter turns.
+user turns: the user's own words, verbatim; cut with …, merge related prompts as separate paragraphs, drop ones
+that went nowhere.
+assistant turns: lead with the answer; cut hedging, repetition and process talk; keep only the tables or code
+that carry the point; add nothing the transcript doesn't say.
+End every turn with the turns it came from, e.g. [t3] or [t4–t7]. Aim for about a third of the words. Delete this comment. -->
 
-## How it got there
-<!-- fill: 3-6 numbered beats, how the thinking moved. End each with its turns, e.g. [t2–t4]. Collapse dead ends to one line. -->
+### 1 · **user:**
 
-## Key exchanges
-<!-- fill: the 2-4 moments that mattered. The user's words as a > blockquote, copied verbatim (… for a cut);
-the reply condensed in your own words, not quoted. Cite each, e.g. [t5]. -->
-
-## Decisions and open questions
-<!-- fill: bullets, each cited. Delete this section if there are none. -->
+### 2 · **assistant:**
 """
 CITE = re.compile(r"\[(t\d+(?:\s*[–-]\s*t?\d+)?(?:\s*,\s*t\d+(?:\s*[–-]\s*t?\d+)?)*)\]")
 FM = re.compile(r"^---\n(.*?)\n---\n?", re.S)
+TURN = re.compile(r"^### (\d+) · \*\*(user|assistant):\*\*[ \t]*$", re.M)
 
 
 def flat(s):
     return re.sub(r"\s+", " ", s).strip()
 
 
+def split_turns(body):
+    """[(n, role, text)] from a body in the '### N · **role:**' format."""
+    hits = list(TURN.finditer(body))
+    return [(int(h.group(1)), h.group(2), body[h.end():hits[i + 1].start() if i + 1 < len(hits) else len(body)].strip())
+            for i, h in enumerate(hits)]
+
+
+def cited(c):
+    """Turn numbers a cite names: 't4–t7, t9' -> [4, 5, 6, 7, 9]."""
+    out = []
+    for part in re.split(r"\s*,\s*", c):
+        a, *b = map(int, re.findall(r"\d+", part))
+        out += range(a, (b[0] if b else a) + 1)
+    return out
+
+
+def fragments(text):
+    """Verbatim pieces of a quote or user turn: cites removed, split at … cuts and between paragraphs."""
+    return [f for f in (flat(x).strip(' "“”') for x in re.split(r"…|\.\.\.|\n\s*\n", CITE.sub("", text))) if len(f) > 3]
+
+
 def verify_opt(opt):
-    """Check a digest against the transcript it names; stamp the transcript's hash. Returns a list of problems."""
+    """Check a distilled conversation against the transcript it names; stamp the transcript's hash.
+    Returns (problems, note)."""
     text = open(opt, encoding="utf-8").read()
     m = FM.match(text)
     if not m:
-        return [f"{opt}: no frontmatter"]
+        return [f"{opt}: no frontmatter"], ""
     src = re.search(r"^derived_from: (.+)$", m.group(1), re.M)
     if not src:
-        return [f"{opt}: frontmatter has no derived_from"]
+        return [f"{opt}: frontmatter has no derived_from"], ""
     repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(opt))))
     raw_path = os.path.join(repo, src.group(1).strip().strip('"'))
     if not os.path.exists(raw_path):
-        return [f"{opt}: derived_from {src.group(1)} not found"]
+        return [f"{opt}: derived_from {src.group(1)} not found"], ""
     raw = open(raw_path, encoding="utf-8").read()
-    turns = len(re.findall(r"^### \d+ · \*\*(?:user|assistant):\*\*", raw, re.M))
-    body, source = text[m.end():], flat(FM.sub("", raw, 1))
+    source = {n: (r, t) for n, r, t in split_turns(FM.sub("", raw, 1))}
+    whole = flat(" ".join(t for _, t in source.values()))
+    body = text[m.end():]
+    prose = re.sub(r"<!--.*?-->", "", body, flags=re.S)  # the skeleton's guidance and examples aren't turns
+    turns = split_turns(prose)
     problems = []
     if "<!-- fill" in body:
-        problems.append("placeholders left: fill or delete every <!-- fill … --> section")
-    prose = re.sub(r"<!--.*?-->", "", body, flags=re.S)  # the skeleton's examples aren't cites
-    cites = CITE.findall(prose)
-    if not cites:
-        problems.append("no [tN] cites: anchor each claim to the turns it came from")
-    for c in cites:
-        for n in map(int, re.findall(r"\d+", c)):
-            if not 1 <= n <= turns:
-                problems.append(f"[{c}]: the transcript has turns 1–{turns}")
-    quote = []
-    for line in prose.splitlines() + [""]:
-        if line.startswith(">"):
-            quote.append(line[1:].strip())
+        problems.append("placeholder left: write the turns and delete the <!-- fill … --> comment")
+    if not turns:
+        problems.append("no turns: write them as '### N · **user:**' / '### N · **assistant:**'")
+    for n, role, t in turns:
+        cites = CITE.findall(t)
+        if not t.strip() or not cites:
+            problems.append(f"turn {n}: {'empty' if not t.strip() else 'no [tN] cite'}: end it with the turns it came from")
             continue
-        if quote:
-            for frag in re.split(r"…|\.\.\.", CITE.sub("", " ".join(quote))):
-                frag = flat(frag).strip(' "“”')
-                if len(frag) > 3 and frag not in source:
-                    problems.append(f"quote not verbatim in the transcript: {frag[:80]}")
-            quote = []
+        nums = [x for c in cites for x in cited(c)]
+        bad = [x for x in nums if x not in source]
+        if bad:
+            problems.append(f"turn {n}: cites t{bad[0]}, but the transcript has turns 1–{len(source)}")
+            continue
+        if role == "user":  # the user's words, never the agent's paraphrase
+            said = flat(" ".join(source[x][1] for x in nums if source[x][0] == "user"))
+            for f in fragments(t):
+                if f not in said:
+                    problems.append(f"turn {n}: user words not verbatim in the cited user turns: {f[:80]}")
+        else:
+            quote = [line[1:].strip() for line in t.splitlines() if line.startswith(">")]
+            for f in fragments(" … ".join(quote)):
+                if f not in whole:
+                    problems.append(f"turn {n}: quote not verbatim in the transcript: {f[:80]}")
+    words = lambda s: len(re.sub(r"<!--.*?-->", "", s, flags=re.S).split())
+    note = f"{len(turns)} turns from {len(source)}, {words(prose)} words from {words(FM.sub('', raw, 1))}"
     if not problems:
         sha = hashlib.sha256(raw.encode()).hexdigest()
         fm = re.sub(r"^source_sha256: .*\n", "", m.group(1) + "\n", flags=re.M).rstrip("\n")
         open(opt, "w", encoding="utf-8").write(f"---\n{fm}\nsource_sha256: {sha}\n---\n{body}")
-    return problems
+    return problems, note
 
 
 def main():
@@ -321,12 +351,12 @@ def main():
     ap.add_argument("--until", type=int, help="keep turns 1..N instead of cutting at the save request")
     ap.add_argument("--pr", action="store_true", help="open a PR with this file and merge it")
     ap.add_argument("--index", action="store_true", help="with --pr, also add the session to the repo's index.json")
-    ap.add_argument("--no-opt", action="store_true", help="no digest: skip convo-opt/ for this session")
-    ap.add_argument("--verify-opt", metavar="DIGEST", help="only check a filled digest against its transcript, then exit")
+    ap.add_argument("--no-opt", action="store_true", help="no distilled version: skip convo-opt/ for this session")
+    ap.add_argument("--verify-opt", metavar="FILE", help="only check a distilled conversation against its transcript, then exit")
     a = ap.parse_args()
     if a.verify_opt:
-        problems = verify_opt(a.verify_opt)
-        print("\n".join(problems) if problems else f"digest ok: {a.verify_opt}", file=sys.stderr)
+        problems, note = verify_opt(a.verify_opt)
+        print("\n".join(problems) if problems else f"distilled ok: {a.verify_opt} ({note})", file=sys.stderr)
         sys.exit(1 if problems else 0)
     if not (a.why and a.title):
         ap.error("--why and --title are required")
@@ -371,22 +401,22 @@ def main():
         open(out, "w", encoding="utf-8").write(fm + "\n" + body.rstrip() + "\n")
         print(f"wrote {out} ({len(turns)} turns, {redactions} redactions)", file=sys.stderr)
 
-    # the digest: a synthesized read, derived from the transcript above; the agent fills it from that file
+    # the distilled conversation: derived from the transcript above, for human attention; the agent writes it from that file
     opt = None if a.no_opt else os.path.join(a.repo, "convo-opt", sid[:7], sid + ".md")
     if opt and not os.path.exists(opt):
         os.makedirs(os.path.dirname(opt), exist_ok=True)
-        ofm = frontmatter({"schema": 1, "id": sid, "title": a.title, "kind": "digest",
+        ofm = frontmatter({"schema": 1, "id": sid, "title": a.title, "kind": "distilled",
                            "derived_from": os.path.relpath(out, a.repo), "captured": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
                            "model": meta.get("model")})
-        open(opt, "w", encoding="utf-8").write(ofm + "\n" + DIGEST)
+        open(opt, "w", encoding="utf-8").write(ofm + "\n" + DISTILLED)
         print(f"wrote {opt} (skeleton: fill it from the transcript, then --verify-opt)", file=sys.stderr)
     elif opt:
         print(f"kept {opt}", file=sys.stderr)
 
     if a.pr and opt:
-        problems = verify_opt(opt)
+        problems, _ = verify_opt(opt)
         if problems:
-            sys.exit("digest not ready, nothing published:\n  " + "\n  ".join(problems) + "\n(fix it, or pass --no-opt to publish without it)")
+            sys.exit("distilled conversation not ready, nothing published:\n  " + "\n  ".join(problems) + "\n(fix it, or pass --no-opt to publish without it)")
     if a.pr:  # one squash-merged PR per session, so GitHub's Revert button undoes it
         git = lambda *c: subprocess.run(["git", "-C", a.repo, *c], check=True)
         gh = lambda *c: subprocess.run(["gh", *c], cwd=a.repo, check=True, capture_output=True, text=True).stdout.strip()
