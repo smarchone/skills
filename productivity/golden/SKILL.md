@@ -1,10 +1,9 @@
 ---
 name: golden
 description: >-
-  Saves the current conversation as a golden session — the visible messages (no reasoning or hidden
-  prompts), extracted from the session log by a script, plus metadata — with a short digest derived
-  from it for human readers, and merges both into your public golden repo as one PR. Use only when the
-  user asks to save the session as golden.
+  Saves the current conversation to your public golden repo as one merged PR: the visible turns,
+  extracted from the session log, plus a short digest derived from them. Use only when the user asks
+  to save the session as golden.
 ---
 
 # Golden
