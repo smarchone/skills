@@ -244,7 +244,8 @@ DISTILLED = """<!-- fill: this conversation, distilled for a reader who wasn't t
 user turns: the user's own words, verbatim; cut with …, merge related prompts as separate paragraphs, drop ones
 that went nowhere.
 assistant turns: lead with the answer; cut hedging, repetition and process talk; keep only the tables or code
-that carry the point; add nothing the transcript doesn't say.
+that carry the point; add nothing the transcript doesn't say. A reply in several voices keeps them: each starts its
+own paragraph with the same label, e.g. **CEO:**, so the site shows its role chip.
 End every turn with the turns it came from, e.g. [t3] or [t4–t7]. Aim for about a third of the words. Delete this comment. -->
 
 ### 1 · **user:**
@@ -253,6 +254,7 @@ End every turn with the turns it came from, e.g. [t3] or [t4–t7]. Aim for abou
 """
 CITE = re.compile(r"\[(t\d+(?:\s*[–-]\s*t?\d+)?(?:\s*,\s*t\d+(?:\s*[–-]\s*t?\d+)?)*)\]")
 FM = re.compile(r"^---\n(.*?)\n---\n?", re.S)
+ROLE = re.compile(r"^\*\*([A-Za-z][A-Za-z0-9 _-]{1,16}):\*\*", re.M)  # a voice label, as the site detects it
 TURN = re.compile(r"^### (\d+) · \*\*(user|assistant):\*\*[ \t]*$", re.M)
 
 
@@ -298,6 +300,8 @@ def verify_opt(opt):
     raw = open(raw_path, encoding="utf-8").read()
     source = {n: (r, t) for n, r, t in split_turns(FM.sub("", raw, 1))}
     whole = flat(" ".join(t for _, t in source.values()))
+    labels = [v.strip() for r, t in source.values() if r == "assistant" for v in ROLE.findall(t)]
+    voices = {v for v in labels if labels.count(v) >= 2}  # a panel's recurring speakers, not a one-off bold lead-in
     body = text[m.end():]
     prose = re.sub(r"<!--.*?-->", "", body, flags=re.S)  # the skeleton's guidance and examples aren't turns
     turns = split_turns(prose)
@@ -322,6 +326,8 @@ def verify_opt(opt):
                 if f not in said:
                     problems.append(f"turn {n}: user words not verbatim in the cited user turns: {f[:80]}")
         else:
+            for v in ({v.strip() for v in ROLE.findall(t)} - set(labels)) if len(voices) >= 2 else ():
+                problems.append(f"turn {n}: **{v}:** isn't a voice in the transcript; keep the labels it used")
             quote = [line[1:].strip() for line in t.splitlines() if line.startswith(">")]
             for f in fragments(" … ".join(quote)):
                 if f not in whole:
