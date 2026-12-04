@@ -1,6 +1,9 @@
 ---
 name: golden
-description: Saves the current conversation as a golden session — the visible messages (no reasoning or hidden prompts), extracted from the session log by a script, plus metadata — and merges it into your public golden repo as one PR. Use only when the user asks to save the session as golden.
+description: >-
+  Saves the current conversation to your public golden repo as one merged PR: the visible turns,
+  extracted from the session log, plus a distilled version of the same conversation for human readers. Use only when the user asks
+  to save the session as golden.
 ---
 
 # Golden
@@ -21,17 +24,34 @@ conversation: prompts, replies, `[asked: …]` / `[answered: …]`. It drops too
 reasoning, system prompts and subagents, stops
 before the first `/golden` prompt, redacts home dir, emails and tokens, and writes
 `convo/<YYYY-MM>/<YYYY-MM-DD>-<slug>.md` with the frontmatter below (`convo/` is created if missing, so that folder alone can be symlinked into a notes vault).
+Beside it, it writes a skeleton at `convo-opt/<YYYY-MM>/<same>.md` for the distilled conversation (`--no-opt` skips it).
+Once written, both files' turns are kept on later runs (only the transcript's frontmatter follows the flags), so
+your redactions and distilled turns survive the `--pr` run.
 
 ```sh
 python3 <skill-dir>/scripts/golden.py [--harness agy] --why "…" [--why-suggested] --title "<what the session found>" \
-  --labels a,b --golden-turns 4,8 [--mode skill:x] [--thread slug] [--until N] [--pr [--index]]
+  --labels a,b --golden-turns 4,8 [--mode skill:x] [--thread slug] [--until N] [--no-opt] [--pr [--index]]
+python3 <skill-dir>/scripts/golden.py --verify-opt <repo>/convo-opt/<YYYY-MM>/<id>.md
 ```
 
 1. **Run without `--pr`.** Defaults to the newest session for the cwd; pass an id or `.jsonl` path otherwise. In agy, pass `--harness agy` (it sets no env var to detect). Reuse labels already in the repo.
 2. **Read it before publishing.** The repo is **public**. Check the cut point, redact what the regex missed (secrets, private names, client details) as `<redacted>`, pick `golden_turns`, and tell the user what you redacted.
-3. **Publish** with `--pr`: a `golden/<id>` branch with only that file, a PR with the why as body, squash-merged at once (Revert undoes it). Add `--index` to also list it in the repo's `index.json`, for sites that show only indexed sessions. Return the PR link.
+3. **Distill the conversation** from the transcript file, after redacting, never from your memory of the chat.
+   It's still a conversation, in the same `### N · **user:**` format, but written for someone who wasn't there:
+   - **Fewer, tighter turns.** Merge prompts that chase one thread and drop the ones that went nowhere. Aim for
+     about a third of the words.
+   - **The user's words stay theirs:** verbatim, cut with `…`, with one paragraph per merged prompt. Never rephrase them.
+   - **Replies are rewritten for a reader:** lead with the answer, and cut hedging, repetition and process talk.
+     Keep only the tables or code that carry the point. Add nothing the transcript doesn't say.
+   - **End every turn with its source turns:** `[t4]`, `[t4–t7]`, `[t2, t9]`.
 
-No log or no script (an unsupported harness, or running as a command) → stop and say so. Never write the turns yourself.
+   Run `--verify-opt`. It fails on a placeholder left, a turn without a cite, a cite past the last turn, user
+   words that aren't verbatim in the turns they cite, or a blockquote that isn't verbatim. Fix the distilled
+   file, not the check.
+4. **Publish** with `--pr`: it verifies the distilled file again, then opens a `golden/<id>` branch with only the two files, a PR with the why as body, squash-merged at once (Revert undoes it). Add `--index` to also list it in the repo's `index.json`, for sites that show only indexed sessions. Return the PR link.
+
+No log or no script (an unsupported harness, or running as a command) → stop and say so. Never write the
+turns yourself. The distilled version is the one thing you write, and it's always derived from the transcript.
 
 ## Frontmatter
 The script fills it; you supply title, why, labels, golden turns, mode and thread.
@@ -57,5 +77,20 @@ golden_turns: [<turns where the insight landed>]
 labels: [<reuse labels already in the repo before inventing new ones>]
 thread: <slug of the idea arc, if it continues an earlier session>
 status: raw
+---
+```
+
+The distilled file's frontmatter is filled by the script. `derived_from` names the transcript, and `--verify-opt`
+stamps `source_sha256`, the transcript's hash, so a distilled file that has gone stale can be spotted:
+```yaml
+---
+schema: 1
+id: <same id>
+title: <same title>
+kind: distilled
+derived_from: convo/<YYYY-MM>/<id>.md
+captured: <ISO ts>
+model: <model id>
+source_sha256: <sha256 of the transcript>
 ---
 ```
