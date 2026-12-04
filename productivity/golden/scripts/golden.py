@@ -8,15 +8,22 @@ reminders, skill bodies and subagent traffic. Redacts the home dir, emails and t
 
 Usage:
   golden.py [SESSION] [--harness claude-code|agy] --repo DIR --why "..." [--why-suggested] --title "..." [--slug S] [--labels a,b] [--golden-turns 4,8]
-            [--mode skill:x] [--until N] [--pr [--index]]
+            [--mode skill:x] [--until N] [--no-opt] [--pr [--index]]
+  golden.py --verify-opt <repo>/convo-opt/<YYYY-MM>/<id>.md
 
 SESSION is a .jsonl path or a session id; omitted, it's the newest session for the current directory.
 The harness comes from --harness, else the SESSION path, else claude-code inside Claude Code, else agy
 when agy has a session for this directory.
 Turns stop before the first /golden prompt (or the last prompt, if none) unless --until N. Writes
-<repo>/convo/<YYYY-MM>/<YYYY-MM-DD>-<slug>.md; --pr also opens a PR with it and squash-merges it; --index adds it to the repo's index.json in that PR. Stdlib only.
+<repo>/convo/<YYYY-MM>/<YYYY-MM-DD>-<slug>.md, and beside it a digest skeleton at <repo>/convo-opt/<YYYY-MM>/<same>.md for
+the agent to fill from the transcript (--no-opt skips it). Once they exist, the transcript's turns and the digest are kept
+(only the transcript's frontmatter is refreshed from the flags), so hand redactions and the filled digest survive the --pr
+run; delete a file to start it again.
+--verify-opt checks a digest against its transcript: no placeholder left, every [tN] cite a real turn, every blockquote
+verbatim in the transcript; it then stamps the transcript's sha256. --pr verifies the digest, then opens a PR with both
+files and squash-merges it; --index adds the session to the repo's index.json in that PR. Stdlib only.
 """
-import argparse, datetime, glob, json, os, re, subprocess, sys
+import argparse, datetime, glob, hashlib, json, os, re, subprocess, sys
 
 HOME = os.path.expanduser("~")
 AGY = os.path.join(HOME, ".gemini", "antigravity-cli")
@@ -232,14 +239,80 @@ def frontmatter(f):
     return "---\n" + "".join(f"{k}: {val(v)}\n" for k, v in f.items() if v not in (None, "")) + "---\n"
 
 
+DIGEST = """## The insight
+<!-- fill: 2-3 sentences a reader should walk away with, built from the why and the golden turns. -->
+
+## How it got there
+<!-- fill: 3-6 numbered beats, how the thinking moved. End each with its turns, e.g. [t2–t4]. Collapse dead ends to one line. -->
+
+## Key exchanges
+<!-- fill: the 2-4 moments that mattered. The user's words as a > blockquote, copied verbatim (… for a cut);
+the reply condensed in your own words, not quoted. Cite each, e.g. [t5]. -->
+
+## Decisions and open questions
+<!-- fill: bullets, each cited. Delete this section if there are none. -->
+"""
+CITE = re.compile(r"\[(t\d+(?:\s*[–-]\s*t?\d+)?(?:\s*,\s*t\d+(?:\s*[–-]\s*t?\d+)?)*)\]")
+FM = re.compile(r"^---\n(.*?)\n---\n?", re.S)
+
+
+def flat(s):
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def verify_opt(opt):
+    """Check a digest against the transcript it names; stamp the transcript's hash. Returns a list of problems."""
+    text = open(opt, encoding="utf-8").read()
+    m = FM.match(text)
+    if not m:
+        return [f"{opt}: no frontmatter"]
+    src = re.search(r"^derived_from: (.+)$", m.group(1), re.M)
+    if not src:
+        return [f"{opt}: frontmatter has no derived_from"]
+    repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(opt))))
+    raw_path = os.path.join(repo, src.group(1).strip().strip('"'))
+    if not os.path.exists(raw_path):
+        return [f"{opt}: derived_from {src.group(1)} not found"]
+    raw = open(raw_path, encoding="utf-8").read()
+    turns = len(re.findall(r"^### \d+ · \*\*(?:user|assistant):\*\*", raw, re.M))
+    body, source = text[m.end():], flat(FM.sub("", raw, 1))
+    problems = []
+    if "<!-- fill" in body:
+        problems.append("placeholders left: fill or delete every <!-- fill … --> section")
+    prose = re.sub(r"<!--.*?-->", "", body, flags=re.S)  # the skeleton's examples aren't cites
+    cites = CITE.findall(prose)
+    if not cites:
+        problems.append("no [tN] cites: anchor each claim to the turns it came from")
+    for c in cites:
+        for n in map(int, re.findall(r"\d+", c)):
+            if not 1 <= n <= turns:
+                problems.append(f"[{c}]: the transcript has turns 1–{turns}")
+    quote = []
+    for line in prose.splitlines() + [""]:
+        if line.startswith(">"):
+            quote.append(line[1:].strip())
+            continue
+        if quote:
+            for frag in re.split(r"…|\.\.\.", CITE.sub("", " ".join(quote))):
+                frag = flat(frag).strip(' "“”')
+                if len(frag) > 3 and frag not in source:
+                    problems.append(f"quote not verbatim in the transcript: {frag[:80]}")
+            quote = []
+    if not problems:
+        sha = hashlib.sha256(raw.encode()).hexdigest()
+        fm = re.sub(r"^source_sha256: .*\n", "", m.group(1) + "\n", flags=re.M).rstrip("\n")
+        open(opt, "w", encoding="utf-8").write(f"---\n{fm}\nsource_sha256: {sha}\n---\n{body}")
+    return problems
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("session", nargs="?")
     ap.add_argument("--harness", choices=("claude-code", "agy"), help="whose log to read (default: auto)")
     ap.add_argument("--repo", default=os.environ.get("GOLDEN_REPO"), help="golden repo clone (default $GOLDEN_REPO)")
-    ap.add_argument("--why", required=True)
+    ap.add_argument("--why")
     ap.add_argument("--why-suggested", action="store_true", help="the why was drafted by the agent, not the user")
-    ap.add_argument("--title", required=True)
+    ap.add_argument("--title")
     ap.add_argument("--slug")
     ap.add_argument("--labels", default="")
     ap.add_argument("--golden-turns", default="")
@@ -248,7 +321,15 @@ def main():
     ap.add_argument("--until", type=int, help="keep turns 1..N instead of cutting at the save request")
     ap.add_argument("--pr", action="store_true", help="open a PR with this file and merge it")
     ap.add_argument("--index", action="store_true", help="with --pr, also add the session to the repo's index.json")
+    ap.add_argument("--no-opt", action="store_true", help="no digest: skip convo-opt/ for this session")
+    ap.add_argument("--verify-opt", metavar="DIGEST", help="only check a filled digest against its transcript, then exit")
     a = ap.parse_args()
+    if a.verify_opt:
+        problems = verify_opt(a.verify_opt)
+        print("\n".join(problems) if problems else f"digest ok: {a.verify_opt}", file=sys.stderr)
+        sys.exit(1 if problems else 0)
+    if not (a.why and a.title):
+        ap.error("--why and --title are required")
     if not a.repo:
         sys.exit("no golden repo: pass --repo or set GOLDEN_REPO")
 
@@ -282,9 +363,30 @@ def main():
     # sessions live under <repo>/convo/ (created if missing), so that one folder can be symlinked into a notes vault
     out = os.path.join(a.repo, "convo", sid[:7], sid + ".md")
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    open(out, "w", encoding="utf-8").write(fm + "\n" + body.rstrip() + "\n")
-    print(f"wrote {out} ({len(turns)} turns, {redactions} redactions)", file=sys.stderr)
+    if os.path.exists(out):  # keep the reviewed turns (hand redactions); refresh only the frontmatter from the flags
+        kept = FM.sub("", open(out, encoding="utf-8").read(), 1).lstrip("\n")
+        open(out, "w", encoding="utf-8").write(fm + "\n" + kept)
+        print(f"kept the turns in {out}, frontmatter updated (delete the file to extract again)", file=sys.stderr)
+    else:
+        open(out, "w", encoding="utf-8").write(fm + "\n" + body.rstrip() + "\n")
+        print(f"wrote {out} ({len(turns)} turns, {redactions} redactions)", file=sys.stderr)
 
+    # the digest: a synthesized read, derived from the transcript above; the agent fills it from that file
+    opt = None if a.no_opt else os.path.join(a.repo, "convo-opt", sid[:7], sid + ".md")
+    if opt and not os.path.exists(opt):
+        os.makedirs(os.path.dirname(opt), exist_ok=True)
+        ofm = frontmatter({"schema": 1, "id": sid, "title": a.title, "kind": "digest",
+                           "derived_from": os.path.relpath(out, a.repo), "captured": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                           "model": meta.get("model")})
+        open(opt, "w", encoding="utf-8").write(ofm + "\n" + DIGEST)
+        print(f"wrote {opt} (skeleton: fill it from the transcript, then --verify-opt)", file=sys.stderr)
+    elif opt:
+        print(f"kept {opt}", file=sys.stderr)
+
+    if a.pr and opt:
+        problems = verify_opt(opt)
+        if problems:
+            sys.exit("digest not ready, nothing published:\n  " + "\n  ".join(problems) + "\n(fix it, or pass --no-opt to publish without it)")
     if a.pr:  # one squash-merged PR per session, so GitHub's Revert button undoes it
         git = lambda *c: subprocess.run(["git", "-C", a.repo, *c], check=True)
         gh = lambda *c: subprocess.run(["gh", *c], cwd=a.repo, check=True, capture_output=True, text=True).stdout.strip()
@@ -292,7 +394,7 @@ def main():
         base = gh("repo", "view", "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name")
         git("fetch", "origin", base)
         git("switch", "-c", branch, f"origin/{base}")
-        files = [rel]
+        files = [rel] + ([os.path.relpath(opt, a.repo)] if opt else [])
         index = os.path.join(a.repo, "index.json")
         if a.index and os.path.exists(index):  # the site lists only sessions in index.json
             entries = json.load(open(index, encoding="utf-8"))
