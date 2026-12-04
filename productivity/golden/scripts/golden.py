@@ -255,7 +255,8 @@ End every turn with the turns it came from, e.g. [t3] or [t4–t7]. Aim for abou
 CITE = re.compile(r"\[(t\d+(?:\s*[–-]\s*t?\d+)?(?:\s*,\s*t\d+(?:\s*[–-]\s*t?\d+)?)*)\]")
 FM = re.compile(r"^---\n(.*?)\n---\n?", re.S)
 ROLE = re.compile(r"^\*\*([A-Za-z][A-Za-z0-9 _-]{1,16}):\*\*", re.M)  # a voice label, as the site detects it
-TURN = re.compile(r"^### (\d+) · \*\*(user|assistant):\*\*[ \t]*$", re.M)
+# both turn formats in golden repos, as the site reads them: "### 3 · **user:**" and the older "**3. user:**"
+TURN = re.compile(r"^(?:### (\d+) · \*\*(user|assistant):\*\*|\*\*(\d+)\. (user|assistant):\*\*)[ \t]*$", re.M)
 
 
 def flat(s):
@@ -265,8 +266,8 @@ def flat(s):
 def split_turns(body):
     """[(n, role, text)] from a body in the '### N · **role:**' format."""
     hits = list(TURN.finditer(body))
-    return [(int(h.group(1)), h.group(2), body[h.end():hits[i + 1].start() if i + 1 < len(hits) else len(body)].strip())
-            for i, h in enumerate(hits)]
+    return [(int(h.group(1) or h.group(3)), h.group(2) or h.group(4),
+             body[h.end():hits[i + 1].start() if i + 1 < len(hits) else len(body)].strip()) for i, h in enumerate(hits)]
 
 
 def cited(c):
