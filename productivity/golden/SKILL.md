@@ -43,11 +43,14 @@ python3 <skill-dir>/scripts/golden.py --verify-opt <repo>/convo-opt/<YYYY-MM>/<i
    - **The user's words stay theirs:** verbatim, cut with `…`, with one paragraph per merged prompt. Never rephrase them.
    - **Replies are rewritten for a reader:** lead with the answer, and cut hedging, repetition and process talk.
      Keep only the tables or code that carry the point. Add nothing the transcript doesn't say.
+   - **Voices stay separate.** If a reply speaks as several roles (`**CEO:**`, `**PM:**`), keep each one at the
+     start of its own paragraph with the same label, so the site shows its role chip. Drop a voice rather than
+     blending it into another.
    - **End every turn with its source turns:** `[t4]`, `[t4–t7]`, `[t2, t9]`.
 
    Run `--verify-opt`. It fails on a placeholder left, a turn without a cite, a cite past the last turn, user
-   words that aren't verbatim in the turns they cite, or a blockquote that isn't verbatim. Fix the distilled
-   file, not the check.
+   words that aren't verbatim in the turns they cite, a role label the transcript never used, or a blockquote
+   that isn't verbatim. Fix the distilled file, not the check.
 4. **Publish** with `--pr`: it verifies the distilled file again, then opens a `golden/<id>` branch with only the two files, a PR with the why as body, squash-merged at once (Revert undoes it). Add `--index` to also list it in the repo's `index.json`, for sites that show only indexed sessions. Return the PR link.
 
 No log or no script (an unsupported harness, or running as a command) → stop and say so. Never write the
