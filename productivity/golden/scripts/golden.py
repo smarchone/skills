@@ -21,7 +21,8 @@ transcript (--no-opt skips it). Once they exist, the transcript's turns and the 
 transcript's frontmatter is refreshed from the flags), so hand redactions survive the --pr run; delete a file to redo it.
 --verify-opt checks the distilled file against its transcript: every turn cites real source turns ([t4], [t4–t7]), user
 turns are the user's words verbatim from the turns they cite (… for a cut, a paragraph per merged prompt), blockquotes are verbatim, no placeholder is
-left; it then stamps the transcript's sha256. --pr verifies it, then opens a PR with both files and squash-merges it;
+left, and one <!-- golden:questions --> section follows the last turn: a context of two sentences at most, then at
+most 8 "- …? [tN]" lines; it then stamps the transcript's sha256. --pr verifies it, then opens a PR with both files and squash-merges it;
 --index adds the session to the repo's index.json in that PR. Stdlib only.
 """
 import argparse, datetime, glob, hashlib, json, os, re, subprocess, sys
@@ -251,9 +252,20 @@ End every turn with the turns it came from, e.g. [t3] or [t4–t7]. Aim for abou
 ### 1 · **user:**
 
 ### 2 · **assistant:**
+
+<!-- golden:questions -->
+## Think on it
+
+<!-- fill: first, at most two sentences (50 words) of context in plain words: what was discussed. Then at most 8
+questions, one per line: "- <question>? [t4]", no answers. Read alone, they must tell a reader who wasn't there (and
+has ADHD) what was found: each carries a finding inside it, names its subject, is one idea in 20 words at most, and
+follows from the one before. Delete this comment, keep the marker above. -->
 """
 CITE = re.compile(r"\[(t\d+(?:\s*[–-]\s*t?\d+)?(?:\s*,\s*t\d+(?:\s*[–-]\s*t?\d+)?)*)\]")
 FM = re.compile(r"^---\n(.*?)\n---\n?", re.S)
+QMARK = "<!-- golden:questions -->"  # starts the questions section, to the end of the file; renderers split on it
+QMAX, CONTEXT_WORDS, QWORDS = 8, 50, 20
+QLINE = re.compile(r"^- (.+\?)\s*\[([^\]]+)\]\s*$")
 ROLE = re.compile(r"^\*\*([A-Za-z][A-Za-z0-9 _-]{1,16}):\*\*", re.M)  # a voice label, as the site detects it
 # both turn formats in golden repos, as the site reads them: "### 3 · **user:**" and the older "**3. user:**"
 TURN = re.compile(r"^(?:### (\d+) · \*\*(user|assistant):\*\*|\*\*(\d+)\. (user|assistant):\*\*)[ \t]*$", re.M)
@@ -304,9 +316,36 @@ def verify_opt(opt):
     labels = [v.strip() for r, t in source.values() if r == "assistant" for v in ROLE.findall(t)]
     voices = {v for v in labels if labels.count(v) >= 2}  # a panel's recurring speakers, not a one-off bold lead-in
     body = text[m.end():]
-    prose = re.sub(r"<!--.*?-->", "", body, flags=re.S)  # the skeleton's guidance and examples aren't turns
+    convo, _, qs = body.partition(QMARK)
+    prose = re.sub(r"<!--.*?-->", "", convo, flags=re.S)  # the skeleton's guidance and examples aren't turns
     turns = split_turns(prose)
-    problems = []
+    problems, nq = [], 0
+    if body.count(QMARK) != 1:
+        problems.append(f"{'no' if QMARK not in body else 'more than one'} questions section: put one {QMARK} below the last turn")
+    else:
+        qs = re.sub(r"<!--.*?-->", "", qs, flags=re.S)
+        if split_turns(qs):
+            problems.append(f"{QMARK} must come after the last turn")
+        lines = [l.strip() for l in qs.splitlines() if l.strip() and not l.startswith("#")]
+        first = next((i for i, l in enumerate(lines) if l.startswith("- ")), len(lines))
+        context, qlines = " ".join(lines[:first]), lines[first:]
+        if not context:
+            problems.append("questions section has no context: start it with at most two sentences on what was discussed")
+        elif len(context.split()) > CONTEXT_WORDS:
+            problems.append(f"questions context is {len(context.split())} words: keep it to two sentences, {CONTEXT_WORDS} words at most")
+        if not qlines:
+            problems.append("questions section is empty: add '- <question>? [tN]' lines")
+        elif len(qlines) > QMAX:
+            problems.append(f"{len(qlines)} questions: keep the {QMAX} that carry the reasoning")
+        nq = len(qlines)
+        for l in qlines:
+            q = QLINE.match(l)
+            if not q or not CITE.fullmatch(f"[{q.group(2)}]"):
+                problems.append(f"question not '- …? [tN]': {l[:80]}")
+            elif any(x not in source for x in cited(q.group(2))):
+                problems.append(f"question cites past the transcript's turns 1–{len(source)}: {l[:80]}")
+            elif len(q.group(1).split()) > QWORDS:
+                problems.append(f"question is {len(q.group(1).split())} words, keep it to {QWORDS}: {l[:80]}")
     if "<!-- fill" in body:
         problems.append("placeholder left: write the turns and delete the <!-- fill … --> comment")
     if not turns:
@@ -334,7 +373,7 @@ def verify_opt(opt):
                 if f not in whole:
                     problems.append(f"turn {n}: quote not verbatim in the transcript: {f[:80]}")
     words = lambda s: len(re.sub(r"<!--.*?-->", "", s, flags=re.S).split())
-    note = f"{len(turns)} turns from {len(source)}, {words(prose)} words from {words(FM.sub('', raw, 1))}"
+    note = f"{len(turns)} turns from {len(source)}, {nq} questions, {words(prose)} words from {words(FM.sub('', raw, 1))}"
     if not problems:
         sha = hashlib.sha256(raw.encode()).hexdigest()
         fm = re.sub(r"^source_sha256: .*\n", "", m.group(1) + "\n", flags=re.M).rstrip("\n")
