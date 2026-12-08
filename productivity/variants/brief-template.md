@@ -1,4 +1,4 @@
-# BRIEF.md template
+# .variants/&lt;slug&gt;/BRIEF.md template
 
 ```
 # Brief · <project>

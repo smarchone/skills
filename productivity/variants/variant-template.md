@@ -1,4 +1,4 @@
-# variants/N-&lt;slug&gt;.md template
+# .variants/&lt;slug&gt;/N-&lt;name&gt;.md template
 
 Keep each file to a single screen of reading. Every section needs a concrete example.
 
