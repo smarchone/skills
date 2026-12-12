@@ -485,6 +485,11 @@ def main():
         url = gh("pr", "create", "--base", base, "--head", branch, "--title", f"golden: {a.title}", "--body", a.why)
         gh("pr", "merge", url, "--squash", "--delete-branch")
         print(f"merged {url}", file=sys.stderr)
+        try:  # the GitHub Pages site, if the repo has one
+            site = gh("api", "repos/{owner}/{repo}/pages", "-q", ".html_url")
+            print(f"blog {site.rstrip('/')}/#{sid}{'/opt' if opt else ''}", file=sys.stderr)
+        except subprocess.CalledProcessError:
+            pass
 
 
 if __name__ == "__main__":
