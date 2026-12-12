@@ -30,7 +30,7 @@ your redactions and distilled turns survive the `--pr` run.
 
 ```sh
 python3 <skill-dir>/scripts/golden.py [--harness agy] --why "…" [--why-suggested] --title "<what the session found>" \
-  --labels a,b --golden-turns 4,8 [--mode skill:x] [--thread slug] [--until N] [--no-opt] [--pr [--index]]
+  --labels a,b --golden-turns 4,8 [--mode skill:x] [--thread slug] [--until N] [--no-opt] [--pr [--no-index]]
 python3 <skill-dir>/scripts/golden.py --verify-opt <repo>/convo-opt/<YYYY-MM>/<id>.md
 ```
 
@@ -62,7 +62,7 @@ python3 <skill-dir>/scripts/golden.py --verify-opt <repo>/convo-opt/<YYYY-MM>/<i
    Run `--verify-opt`. It fails on a placeholder left, a turn without a cite, a cite past the last turn, user
    words that aren't verbatim in the turns they cite, a role label the transcript never used, a blockquote
    that isn't verbatim, or a questions section that is missing, has no context, has more than 8 questions, a question over 20 words, or is malformed. Fix the distilled file, not the check.
-4. **Publish** with `--pr`: it verifies the distilled file again, then opens a `golden/<id>` branch with only the two files, a PR with the why as body, squash-merged at once (Revert undoes it). Add `--index` to also list it in the repo's `index.json`, for sites that show only indexed sessions. Return the PR link.
+4. **Publish** with `--pr`: it verifies the distilled file again, then opens a `golden/<id>` branch with only the two files, a PR with the why as body, squash-merged at once (Revert undoes it). It also lists the session in the repo's `index.json` (the site shows only listed sessions), unless the user asks to keep it off the index or unlisted, or labels it `private`: then pass `--no-index` (a `private` label implies it). Return the PR link.
 
 No log or no script (an unsupported harness, or running as a command) → stop and say so. Never write the
 turns yourself. The distilled version is the one thing you write, and it's always derived from the transcript.

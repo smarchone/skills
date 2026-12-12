@@ -8,7 +8,7 @@ reminders, skill bodies and subagent traffic. Redacts the home dir, emails and t
 
 Usage:
   golden.py [SESSION] [--harness claude-code|agy] --repo DIR --why "..." [--why-suggested] --title "..." [--slug S] [--labels a,b] [--golden-turns 4,8]
-            [--mode skill:x] [--until N] [--no-opt] [--pr [--index]]
+            [--mode skill:x] [--until N] [--no-opt] [--pr [--no-index]]
   golden.py --verify-opt <repo>/convo-opt/<YYYY-MM>/<id>.md
 
 SESSION is a .jsonl path or a session id; omitted, it's the newest session for the current directory.
@@ -23,7 +23,7 @@ transcript's frontmatter is refreshed from the flags), so hand redactions surviv
 turns are the user's words verbatim from the turns they cite (… for a cut, a paragraph per merged prompt), blockquotes are verbatim, no placeholder is
 left, and one <!-- golden:questions --> section follows the last turn: a context of two sentences at most, then at
 most 8 "- …? [tN]" lines; it then stamps the transcript's sha256. --pr verifies it, then opens a PR with both files and squash-merges it;
---index adds the session to the repo's index.json in that PR. Stdlib only.
+--pr also lists the session in the repo's index.json, unless --no-index or a 'private' label. Stdlib only.
 """
 import argparse, datetime, glob, hashlib, json, os, re, subprocess, sys
 
@@ -396,7 +396,8 @@ def main():
     ap.add_argument("--thread")
     ap.add_argument("--until", type=int, help="keep turns 1..N instead of cutting at the save request")
     ap.add_argument("--pr", action="store_true", help="open a PR with this file and merge it")
-    ap.add_argument("--index", action="store_true", help="with --pr, also add the session to the repo's index.json")
+    ap.add_argument("--no-index", dest="index", action="store_false", help="with --pr, leave the session out of the repo's index.json (also implied by a 'private' label)")
+    ap.add_argument("--index", dest="legacy_index", action="store_true", help=argparse.SUPPRESS)  # the default now; kept so old commands still run
     ap.add_argument("--no-opt", action="store_true", help="no distilled version: skip convo-opt/ for this session")
     ap.add_argument("--verify-opt", metavar="FILE", help="only check a distilled conversation against its transcript, then exit")
     a = ap.parse_args()
@@ -472,7 +473,8 @@ def main():
         git("switch", "-c", branch, f"origin/{base}")
         files = [rel] + ([os.path.relpath(opt, a.repo)] if opt else [])
         index = os.path.join(a.repo, "index.json")
-        if a.index and os.path.exists(index):  # the site lists only sessions in index.json
+        private = "private" in [l.strip() for l in a.labels.split(",")]
+        if a.index and not private and os.path.exists(index):  # the site lists only sessions in index.json
             entries = json.load(open(index, encoding="utf-8"))
             if rel not in entries:
                 open(index, "w", encoding="utf-8").write(json.dumps(sorted(entries + [rel]), indent=2) + "\n")
