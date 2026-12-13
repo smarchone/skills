@@ -12,7 +12,7 @@ Skills for understanding things faster — building intuition, separating concep
 | [`/feel`](feel/SKILL.md) | You want to know how a system behaves at scale | Simulates scenes with concrete numbers for a given scale or operation |
 | [`/intuition-panel`](intuition-panel/SKILL.md) | You want to "feel" a product idea quickly | A CEO, PM, and Architect react rapid-fire, one or two lines each |
 | [`/report-panel`](report-panel/SKILL.md) | You want the product experience out of a talk, video, or launch | A short report with a CEO note, the product map, and PM and Architect segments |
-| [`/report-360`](report-360/SKILL.md) | You want to *get* a company or product fast | A 2-minute, ADHD-friendly report: the problem, how it evolved, the mental model now, its place in the ecosystem, and non-trivial use cases |
+| [`/report-360`](report-360/SKILL.md) | You want to *get* a company or product fast | A 2-minute, ADHD-friendly report: the problem, the vision, how it evolved, the mental model now, its place in the ecosystem, CEO / PM / Architect lenses, and non-trivial use cases |
 | [`/golden`](golden/SKILL.md) | A conversation with an agent was gold | Extracts the visible chat from the session log (no reasoning or hidden prompts) + a why and metadata, and merges it into your public golden repo as one PR |
 | [`/chatxy`](chatxy/SKILL.md) | You're about to talk with someone X about Y | Profiles X, Y, and you, then simulates the conversation; interviews also get a few non-trivial questions |
 | [`/product-panel`](product-panel/SKILL.md) | You're exploring a product idea, not building it yet | A CEO takes positions while a PM and Architect challenge; can produce a product doc, positioning, or build order |
