@@ -7,6 +7,7 @@ Skills for understanding things faster — building intuition, separating concep
 | Skill | Use when | What it does |
 |---|---|---|
 | [`/intuition`](intuition/SKILL.md) | You want to understand, not memorize | Builds deep intuition on a topic, blog, paper, or concept from many complementary angles |
+| [`/abst`](abst/SKILL.md) | You want the mental model without the noise | Cuts a product, framework, system, or concept down to its core primitives, how they compose, their limits, and a few non-trivial patterns |
 | [`/nail-on-the-head`](nail-on-the-head/SKILL.md) | Two concepts blur together | Finds the single core structural divergence between them |
 | [`/few-shot`](few-shot/SKILL.md) | You want to learn a concept or tool fast | Teaches it through a few nontrivial examples, then a held-out case to predict |
 | [`/feel`](feel/SKILL.md) | You want to know how a system behaves at scale | Simulates scenes with concrete numbers for a given scale or operation |
@@ -27,6 +28,7 @@ Skills for understanding things faster — building intuition, separating concep
 
 ```sh
 npx skills add smarchone/skills/productivity/intuition
+npx skills add smarchone/skills/productivity/abst
 npx skills add smarchone/skills/productivity/nail-on-the-head
 npx skills add smarchone/skills/productivity/feel
 npx skills add smarchone/skills/productivity/few-shot
